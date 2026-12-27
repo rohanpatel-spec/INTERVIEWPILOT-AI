@@ -14,7 +14,7 @@ const normalize = (s) =>
 function incomplete(text) {
   const q = normalize(text);
   return (
-    /\b(the|a|an|of|and|in|between|to|about|explain|is|are|or|for|difference|how do|you explain|can you|could you|does|versus|using|with|on|your|give me|tell me|how would you|what do you|can you tell me|how does your project)$/.test(
+    /\b(the|a|an|of|and|in|between|to|about|explain|is|are|or|for|difference|how do|you explain|can you|could you|does|versus|using|with|on|your|give me|tell me|how would you|what do you|can you tell me|how does your project|can you describe|what is the difference between|tell me about|how would you implement|what are the differences|explain how|what do you mean by|compare|such as|what is the purpose of|how do you)$/.test(
       q,
     ) ||
     /^(?:what|which|when|where|who|describe|define|tell|give|write|implement|can|could|would)$/.test(
@@ -60,20 +60,20 @@ export function endpoint({
     last = "",
     when = -Infinity,
     closed = false,
+    onset,
+    recognition,
     lastVoice = 0,
     waiting = false;
   function reset() {
     clear(timer);
+    onset = recognition = undefined;
     final = interim = "";
     waiting = false;
   }
   function arm() {
     clear(timer);
     if (!closed && (final || interim))
-      timer = schedule(
-        evaluate,
-        Math.min(2500, Math.max(500, delay() || 1200)),
-      );
+      timer = schedule(evaluate, Math.min(2500, Math.max(500, delay() || 700)));
   }
   function evaluate() {
     if (closed) return;
@@ -85,6 +85,7 @@ export function endpoint({
       timer = schedule(evaluate, Math.max(1800, delay()));
       return;
     }
+    const metrics = { recognition, detection: Math.max(0, now() - lastVoice) };
     reset();
     if (!detect(q) || !id || (id === last && now() - when < 8000)) {
       state("Listening");
@@ -93,10 +94,15 @@ export function endpoint({
     last = id;
     when = now();
     state("Question detected");
-    submit(q, lastVoice);
+    submit(q, lastVoice, false, metrics);
   }
-  function voice() {
+  function voice(start = false) {
     if (closed) return;
+    if (
+      start === true &&
+      (onset == null || (!final && !interim && now() - lastVoice > 2000))
+    )
+      onset = now();
     lastVoice = now();
     waiting = false;
     arm();
@@ -106,6 +112,7 @@ export function endpoint({
     const value = text.trim().slice(0, 3000);
     const id = normalize(value);
     if (!id) return;
+    if (onset != null) recognition ??= Math.max(0, now() - onset);
     if (done) {
       if (
         id === last &&
@@ -116,7 +123,6 @@ export function endpoint({
         return;
       interim = "";
       if (normalize(final) === id || (id === last && now() - when < 8000)) {
-        arm();
         state(final ? "Speech detected" : "Listening");
         return;
       }
@@ -127,7 +133,8 @@ export function endpoint({
           ? value
           : [final, value].filter(Boolean).join(" ")
       ).slice(0, 3000);
-    } else
+    } else if (id === normalize(interim) || id === normalize(final)) return;
+    else
       interim = normalize(value).startsWith(normalize(final) + " ")
         ? value.slice(final.length).trim()
         : value;

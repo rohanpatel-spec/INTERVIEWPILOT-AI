@@ -39,6 +39,8 @@ api.interceptors.request.use((request) => {
 export function connectLive() {
   return io(apiOrigin, {
     auth: { token: sessionStorage.token },
+    transports: ["websocket", "polling"],
+    tryAllTransports: true,
     reconnectionAttempts: 6,
   });
 }

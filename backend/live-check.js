@@ -73,20 +73,30 @@ try {
     Authorization: "Bearer " + token,
     "Content-Type": "application/json",
   };
-  const model = await page.getByLabel("Local model").inputValue();
-  const saved = await fetch(process.env.VITE_API_URL + "/local-model", {
-    method: "PUT",
-    headers,
-    body: JSON.stringify({ model }),
-  });
-  assert.equal(saved.status, 204);
-  const me = await fetch(process.env.VITE_API_URL + "/me", { headers }).then(
-    (r) => r.json(),
-  );
-  assert.equal(me.settings.localModel, model);
-  console.log("Saved local model", model);
   const { providerStatus } = await import("./providers.js");
   const providers = await providerStatus();
+  const provider = process.argv.includes("--groq") ? "Groq" : "Ollama";
+  if (!providers[provider].enabled)
+    throw Error(
+      provider +
+        " is unavailable. Check the provider configuration or use npm run benchmark.",
+    );
+  await options.selectOption(provider);
+  if (provider === "Ollama") {
+    const model = await page.getByLabel("Local model").inputValue();
+    const saved = await fetch(process.env.VITE_API_URL + "/local-model", {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ model }),
+    });
+    assert.equal(saved.status, 204);
+    const me = await fetch(process.env.VITE_API_URL + "/me", { headers }).then(
+      (r) => r.json(),
+    );
+    assert.equal(me.settings.localModel, model);
+    console.log("Saved local model", model);
+  }
+
   console.log(providers);
   for (const [name, status] of Object.entries(providers)) {
     assert.equal(
@@ -94,8 +104,8 @@ try {
       !status.enabled,
     );
   }
-  assert.ok(providers.Ollama.enabled);
-  assert.equal(await options.inputValue(), "Ollama");
+
+  assert.equal(await options.inputValue(), provider);
   await click("Start listening");
   await page.getByText("Listening", { exact: true }).waitFor();
   const questions = [
@@ -130,7 +140,7 @@ try {
     const meta = await page.locator(".focusAnswer [role=status]").innerText(),
       text = await page.locator(".focusAnswer .answer").innerText();
     console.log(question, meta, chunks - before, text.slice(0, 450));
-    assert.match(meta, /Answer completed.*Ollama/);
+    assert.ok(meta.includes("Answer completed") && meta.includes(provider));
     assert.ok(chunks - before > 1 && text.length > 10);
   }
   await click("Stop listening");

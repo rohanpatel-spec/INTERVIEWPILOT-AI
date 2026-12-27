@@ -7,7 +7,8 @@
     "start": "node backend/server.js",
     "build": "vite build frontend",
     "test": "node --test backend/test.js backend/sdk.test.js",
-    "test:ui": "node backend/browser.js"
+    "test:ui": "node backend/browser.js",
+    "benchmark": "node backend/browser.js --benchmark"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^6.0.0",

@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, useRef } from "react";
+import { memo, useState, useEffect, useContext, useRef } from "react";
 import { connectLive } from "./api";
 import Markdown from "react-markdown";
 import highlight from "rehype-highlight";
@@ -8,7 +8,7 @@ import { AppContext, Choices, Select, CopyButton } from "./main";
 import { capture } from "./capture";
 import { endpoint } from "./detect";
 
-function Text({ children }) {
+const Text = memo(function Text({ children }) {
   return (
     <Markdown
       skipHtml
@@ -21,7 +21,7 @@ function Text({ children }) {
       {children}
     </Markdown>
   );
-}
+});
 
 export default function Live() {
   const { user, msg, checkProviders } = useContext(AppContext);
@@ -58,23 +58,41 @@ export default function Live() {
     r.current = { ...r.current, ...patch };
     display(r.current);
   }
-  function enqueue(question, ended = Date.now(), again = false) {
+  function enqueue(question, ended = Date.now(), again = false, metrics = {}) {
     const q = question.trim();
     if (!q) return;
     if (r.queue.length >= 12)
       return warn("Question queue full. Wait for the current answers.");
-    r.queue.push({ q, ended, again });
+    const id = q
+      .toLowerCase()
+      .replace(/[?!.,\s]+$/g, "")
+      .replace(/\s+/g, " ");
+    if (
+      !again &&
+      (r.queue.some((item) => item.id === id) ||
+        (r.current?.id === id && (r.busy || Date.now() - r.started < 8000)))
+    )
+      return;
+    r.queue.push({ q, ended, again, metrics, id });
     count(r.queue.length);
     pump();
   }
   function pump() {
     if (r.busy || !r.socket?.connected || !r.queue.length) return;
-    const { q, ended, again } = r.queue.shift();
+    const { q, ended, again, metrics, id } = r.queue.shift();
     count(r.queue.length);
     const previous = r.current;
     if (previous?.text) archive((old) => [previous, ...old].slice(0, 50));
     r.scroll = true;
-    r.current = { q, text: "", ended, busy: false, meta: "Question detected" };
+    r.current = {
+      q,
+      id,
+      metrics,
+      text: "",
+      ended,
+      busy: false,
+      meta: "Question detected",
+    };
     display(r.current);
     if (!r.available || !r.options.mode.trim()) {
       setCurrent({
@@ -184,7 +202,7 @@ export default function Live() {
       if (!r.cancelled) setCurrent({ busy: false, meta });
       r.busy = false;
       r.cancelled = false;
-      checkProviders().catch(() => {});
+      if (meta.startsWith("Error")) checkProviders().catch(() => {});
       pump();
     }
     socket.on("connect", () => {
@@ -207,15 +225,22 @@ export default function Live() {
         e.message === "Sign in again" ? e.message : "Reconnecting to live API",
       ),
     );
-    socket.on("chunk", (text) => {
+    socket.on("chunk", (text, apiFirst) => {
       if (!r.busy || r.cancelled) return;
-      r.first ??= Math.max(0, Date.now() - r.started);
+      if (r.first == null) {
+        r.first = Math.max(0, Date.now() - r.started);
+        r.current = {
+          ...r.current,
+          metrics: { ...r.current.metrics, apiFirst },
+        };
+      }
       setCurrent({
         text: r.current.text + text,
         meta: "Generating answer · " + r.first + " ms to first text",
       });
     });
     socket.on("reset", () => {
+      r.first = null;
       if (r.busy && !r.cancelled)
         setCurrent({ text: "", meta: "Switching provider…" });
     });
@@ -333,6 +358,22 @@ export default function Live() {
             <p role="status">{current.meta}</p>
           </>
         )}
+        {current?.metrics?.apiFirst != null && (
+          <details>
+            <summary>Response timing</summary>
+            <small>
+              Speech onset to first transcript:{" "}
+              {current.metrics.recognition == null
+                ? "unavailable"
+                : current.metrics.recognition + " ms"}{" "}
+              · Detection:{" "}
+              {current.metrics.detection == null
+                ? "manual"
+                : current.metrics.detection + " ms"}{" "}
+              · Provider first text: {current.metrics.apiFirst} ms
+            </small>
+          </details>
+        )}
         <article
           className="answer"
           ref={panel}
@@ -342,7 +383,11 @@ export default function Live() {
           }}
         >
           {current?.text ? (
-            <Text>{current.text}</Text>
+            current.busy ? (
+              <div className="whitespace-pre-wrap">{current.text}</div>
+            ) : (
+              <Text>{current.text}</Text>
+            )
           ) : (
             !current && (
               <div className="empty">

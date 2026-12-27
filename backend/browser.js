@@ -7,6 +7,13 @@ process.env.CLIENT_URL = "http://localhost:5199";
 process.env.VITE_API_URL = "http://localhost:5099";
 const { create } = await import("./api.js");
 const { server, io } = create(async function* (provider, data) {
+  if (process.argv.includes("--benchmark")) {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, i ? 50 : 100));
+      yield { text: "chunk" + i + " " };
+    }
+    return;
+  }
   requests.push(data.question);
   if (requests.length === 1)
     await new Promise((resolve) => {
@@ -81,51 +88,92 @@ try {
         console.log(errors, await page.locator("body").innerText());
         throw e;
       });
-  await page.evaluate(() => (window.deny = true));
-  await click("Start listening");
-  await page.getByText("Error", { exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => window.starts), 0);
-  await page.evaluate(() => (window.deny = false));
-  await click("Start listening");
-  await ready();
-  await page.evaluate(() => window.say("What is", false));
-  assert.equal(await page.getByText("What is", { exact: true }).count(), 0);
-  await page.waitForTimeout(200);
-  await page.evaluate(() => {
-    window.say("What is React?");
-    window.say("What is React?");
-  });
-  await page.getByText("Generating answer", { exact: true }).waitFor();
-  await page.evaluate(() => window.say("What are React Hooks?", false));
-  await page.getByText("1 queued").waitFor();
-  release();
-  await page.getByText("What are React Hooks?", { exact: true }).waitFor();
-  await page.getByText("Answer completed", { exact: false }).waitFor();
-  assert.deepEqual(requests, ["What is React?", "What are React Hooks?"]);
-  await ready();
-  await page.evaluate(() => window.engine.onend());
-  await page.waitForFunction(() => window.starts === 2);
-  await page.evaluate(() => window.say("Explain MongoDB"));
-  await page.getByText("Generating answer", { exact: true }).waitFor();
-  await click("Stop listening");
-  await page.getByText("Stopped", { exact: true }).waitFor();
-  await page.waitForTimeout(2600);
-  assert.equal(await page.locator(".answer").first().innerText(), "");
-  await click("Start listening");
-  await ready();
-  await page.evaluate(() => window.say("Tell me about yourself"));
-  await page.getByText("Tell me about yourself", { exact: true }).waitFor();
-  await click("Pause");
-  await page.getByRole("button", { name: "Resume", exact: true }).click();
-  await ready();
-  await page.evaluate(() => window.say("What is SQL?"));
-  await click("Stop listening");
-  await page.waitForTimeout(1500);
-  assert.equal(requests.length, 4);
-  console.log(
-    "Denial, interim privacy, queued questions, recognition recovery, stop, restart and pause passed",
-  );
-
+  if (process.argv.includes("--benchmark")) {
+    await click("Start listening");
+    await ready();
+    for (const question of [
+      "What is React?",
+      "Explain MongoDB",
+      "What is Express?",
+      "What are React Hooks?",
+      "Describe JWT authentication",
+    ]) {
+      const metrics = await page.evaluate(
+        (q) =>
+          new Promise((resolve) => {
+            const start = performance.now(),
+              box = document.querySelector(".focusAnswer");
+            let detected, first;
+            const observer = new MutationObserver(() => {
+              if (!box.textContent.includes(q)) return;
+              const elapsed = Math.round(performance.now() - start);
+              detected ??= elapsed;
+              if (box.querySelector(".answer").textContent.includes("chunk0"))
+                first ??= elapsed;
+              if (box.textContent.includes("Answer completed")) {
+                observer.disconnect();
+                resolve({ detected, first, total: elapsed });
+              }
+            });
+            observer.observe(box, {
+              childList: true,
+              characterData: true,
+              subtree: true,
+            });
+            window.say(q);
+          }),
+        question,
+      );
+      console.log(question, metrics);
+      assert.ok(metrics.first < metrics.total);
+    }
+    await click("Stop listening");
+  } else {
+    await page.evaluate(() => (window.deny = true));
+    await click("Start listening");
+    await page.getByText("Error", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.starts), 0);
+    await page.evaluate(() => (window.deny = false));
+    await click("Start listening");
+    await ready();
+    await page.evaluate(() => window.say("What is", false));
+    assert.equal(await page.getByText("What is", { exact: true }).count(), 0);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      window.say("What is React?");
+      window.say("What is React?");
+    });
+    await page.getByText("Generating answer", { exact: true }).waitFor();
+    await page.evaluate(() => window.say("What are React Hooks?", false));
+    await page.getByText("1 queued").waitFor();
+    release();
+    await page.getByText("What are React Hooks?", { exact: true }).waitFor();
+    await page.getByText("Answer completed", { exact: false }).waitFor();
+    assert.deepEqual(requests, ["What is React?", "What are React Hooks?"]);
+    await ready();
+    await page.evaluate(() => window.engine.onend());
+    await page.waitForFunction(() => window.starts === 2);
+    await page.evaluate(() => window.say("Explain MongoDB"));
+    await page.getByText("Generating answer", { exact: true }).waitFor();
+    await click("Stop listening");
+    await page.getByText("Stopped", { exact: true }).waitFor();
+    await page.waitForTimeout(2600);
+    assert.equal(await page.locator(".answer").first().innerText(), "");
+    await click("Start listening");
+    await ready();
+    await page.evaluate(() => window.say("Tell me about yourself"));
+    await page.getByText("Tell me about yourself", { exact: true }).waitFor();
+    await click("Pause");
+    await page.getByRole("button", { name: "Resume", exact: true }).click();
+    await ready();
+    await page.evaluate(() => window.say("What is SQL?"));
+    await click("Stop listening");
+    await page.waitForTimeout(1500);
+    assert.equal(requests.length, 4);
+    console.log(
+      "Denial, interim privacy, queued questions, recognition recovery, stop, restart and pause passed",
+    );
+  }
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     for (const path of [

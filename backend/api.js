@@ -60,7 +60,12 @@ const options = z.object({
   provider: z
     .enum(["Auto", "Groq", "Ollama", "OpenAI", "Gemini", "Hybrid"])
     .default(
-      env.DEFAULT_AI_PROVIDER?.toLowerCase() === "auto" ? "Auto" : "Ollama",
+      env.DEFAULT_AI_PROVIDER?.toLowerCase() === "auto" ||
+        (!env.DEFAULT_AI_PROVIDER &&
+          env.GROQ_FREE_TIER === "true" &&
+          !!env.GROQ_API_KEY)
+        ? "Auto"
+        : "Ollama",
     ),
   localModel: str(160).default(""),
   length: z.enum(["Short", "Medium", "Detailed"]).default("Short"),
@@ -70,7 +75,7 @@ const options = z.object({
   history: bool.default(false),
   language: z.enum(["en", "hi", "gu"]).default("en"),
   job: str(5000).default(""),
-  delay: z.number().int().min(500).max(2500).default(1200),
+  delay: z.number().int().min(500).max(2500).default(700),
 });
 const request = options.extend({
   question: str(3000).min(1),
@@ -186,11 +191,14 @@ export function create(source, Factory) {
     res.set("Cache-Control", "no-store").json(await statuses()),
   );
   app.get("/me", async (r, res) => {
-    const providers = await statuses(),
-      saved = (await Preference.findOne(r.scope))?.settings || {},
+    const [providers, preference] = await Promise.all([
+      statuses(),
+      Preference.findOne(r.scope).select("settings").lean(),
+    ]);
+    const saved = preference?.settings || {},
       settings = options.parse({
         ...saved,
-        delay: Math.max(500, Math.min(2500, saved.delay || 1200)),
+        delay: Math.max(500, Math.min(2500, saved.delay || 700)),
       });
     if (["Hybrid", "OpenAI"].includes(settings.provider))
       settings.provider = "Ollama";
@@ -383,7 +391,12 @@ export function create(source, Factory) {
       )
         return fail("OpenAI requires explicit consent.");
       if (busy.has(u.id)) return fail("Generation already in progress");
-      if (!d.again && previous === d.question && Date.now() - last < 12000)
+      const normalized = d.question
+        .toLowerCase()
+        .replace(/[?!.,\s]+$/g, "")
+        .replace(/\s+/g, " ");
+      if (!normalized) return fail("Empty question");
+      if (!d.again && previous === normalized && Date.now() - last < 12000)
         return fail("Duplicate question");
       const now = Date.now();
       for (const [id, a] of attempts)
@@ -395,18 +408,20 @@ export function create(source, Factory) {
       busy.add(u.id);
       active = new AbortController();
       try {
-        if (
-          (await Usage.countDocuments({
+        const [used, profile] = await Promise.all([
+          Usage.countDocuments({
             owner,
             createdAt: { $gt: new Date(Date.now() - 60000) },
-          })) >= 20
-        )
-          return fail("Please wait a minute before retrying.");
+          }).limit(20),
+          Resume.findOne({ owner }).select("text").lean(),
+        ]);
+        if (active.signal.aborted) return fail("Cancelled");
+        if (used >= 20) return fail("Please wait a minute before retrying.");
         if (session !== d.key) {
           session = d.key;
           context = [];
         }
-        const resume = (await Resume.findOne({ owner }))?.text;
+        const resume = profile?.text;
         const result = await generate(
           owner,
           { ...d, resume: resume ? sections(resume) : undefined, context },
@@ -417,10 +432,10 @@ export function create(source, Factory) {
           source,
         );
         if (active.signal.aborted) return fail("Cancelled");
-        previous = d.question;
+        previous = normalized;
         last = Date.now();
         context = [
-          ...context.slice(-5),
+          ...context.slice(-2),
           { question: d.question, answer: result.text.slice(0, 2200) },
         ];
         if (d.history) {

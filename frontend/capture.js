@@ -148,7 +148,7 @@ export function capture(
         const level = Math.sqrt(
           samples.reduce((sum, n) => sum + n * n, 0) / samples.length,
         );
-        if (level > Math.max(0.025, noise * 3)) voice();
+        if (level > Math.max(0.025, noise * 3)) voice(true);
         noise = 0.96 * noise + 0.04 * level;
       }
       meter.getByteFrequencyData(values);
@@ -173,7 +173,7 @@ export function capture(
       };
       rec.onspeechstart = () => {
         if (closed) return;
-        voice();
+        voice(true);
         status("Speech detected");
         clearTimeout(watchdog);
         watchdog = setTimeout(() => {

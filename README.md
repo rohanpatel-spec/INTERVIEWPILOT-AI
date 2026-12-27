@@ -87,14 +87,22 @@ Without a URI the development API first checks 127.0.0.1 port 27017, then starts
 2. In Resume, import a text-based PDF, DOCX or UTF-8 TXT up to 3 MB, 30,000 characters and 25 PDF pages. Conventional English headings are recognized. Check formatting and edit before saving. Clear the text and click Remove to delete. Scans need OCR elsewhere.
 3. Set role, job description, answer length, language, pause and history under Settings.
 4. Open Live with permission. Browser mic is the default. Deepgram remains optional. Pause releases devices. Resume asks again.
-5. Start listening once. Live keeps interim words private and displays only detected questions. Adjust silence in Settings (500–2500 ms, default 1200). Incomplete questions get extra time. Follow-ups wait in a queue while text streams. Expand earlier answers below the main panel or use Type a question instead for manual input. Stop listening clears pending speech, cancels generation and releases capture. Saved history is opt-in. There is no reliable speaker separation. An active microphone does not guarantee a working speech service. If no provider is available, the app shows the detected question and a configuration message.
+5. Start listening once. Live keeps interim words private and displays only detected questions. Adjust silence in Settings (500–2500 ms, default 700). Incomplete questions get extra time. Follow-ups wait in a queue while text streams. Expand earlier answers below the main panel or use Type a question instead for manual input. Stop listening clears pending speech, cancels generation and releases capture. Saved history is opt-in. There is no reliable speaker separation. An active microphone does not guarantee a working speech service. If no provider is available, the app shows the detected question and a configuration message.
 
 ## Architecture and privacy
 
 - frontend/main.jsx handles React Router, context, Axios, account screens and preferences. Vite builds Tailwind, Inter and Lucide assets. Live.jsx lazy-loads Markdown and code highlighting. capture.js, public/pcm.js and detect.js implement browser input and question heuristics.
 - backend/server.js starts Express and Socket.IO. api.js validates inputs with Zod and scopes records to the authenticated owner. Accounts use bcrypt and eight-hour bearer JWTs in session storage. Sign-out or password changes revoke all account sessions. Helmet, CORS, HTTP and socket limits are enabled.
-- backend/db.js defines Mongoose users, resumes, preferences, sessions, questions, answers and usage. sections.js groups recognizable headings. ai.js handles the Deepgram WebSocket, Groq, OpenAI, local Ollama and Google streams, timeouts, cancellation and provider fallback. Conversation context is limited to three recent exchanges for local models and four for cloud models per socket and resets on reconnection.
+- backend/db.js defines Mongoose users, resumes, preferences, sessions, questions, answers and usage. sections.js groups recognizable headings. ai.js handles the Deepgram WebSocket, Groq, OpenAI, local Ollama and Google streams, timeouts, cancellation and provider fallback. Conversation context is limited to three recent exchanges for local models and three for cloud models per socket and resets on reconnection.
 - The app saves no raw audio. Browser recognition may send audio to the browser vendor. Deepgram receives selected audio when used. Model providers receive questions, recent exchanges, job details and saved resume information. Remove sensitive details first. Review vendor retention terms. Usage metadata persists even when history is disabled. History deletion does not erase provider records. AI may make mistakes.
+
+## Timing and provider selection
+
+For a free Groq project with billing disabled, configure the backend with GROQ_API_KEY, GROQ_FREE_TIER=true, GROQ_MODEL=openai/gpt-oss-20b, DEFAULT_AI_PROVIDER=auto, AI_FALLBACK_ENABLED=true and ALLOW_PAID_APIS=false. The openai/ prefix here identifies an open-weight model hosted by Groq. No OpenAI key is needed. Choose Auto in Settings, select Short, disable optional verification and set silence to 700 ms. Saved user preferences override defaults. Select Ollama Local explicitly to keep generation local.
+
+Live → Response timing reports speech onset to first recognized words when an onset is detected, last voice or recognition update to submission, and provider request to first content. The main answer line measures client send to first text and completion, including the network. These intervals can overlap. Missing speech data is shown as unavailable.
+
+Run npm.cmd run benchmark for a repeatable Edge test with a simulated transcript and controlled five-chunk stream. It measures DOM updates, not AI inference or speech recognition. Run node backend/live-check.js --groq only with an eligible account to send six sample questions using real quota. Omit --groq for local Ollama.
 
 ## Verification
 

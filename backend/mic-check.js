@@ -32,7 +32,7 @@ try {
         state.textContent = m;
       };
       session = endpoint({
-        delay: () => 1200,
+        delay: () => 700,
         state: status,
         submit: (q) => {
           if (/what\s+is\s+react\b/i.test(q))

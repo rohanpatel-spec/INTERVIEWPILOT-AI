@@ -249,11 +249,15 @@ test("continuous endpoint handles silence, fragments, duplicate results and canc
   let now = 0,
     next,
     at,
-    delay = 1200;
+    delay = 700;
   const sent = [];
   const input = endpoint({
     delay: () => delay,
-    submit: (q) => sent.push(q),
+    submit: (q, ended, again, timing) => {
+      sent.push(q);
+      if (q === "What is React.js?")
+        assert.deepEqual(timing, { recognition: 150, detection: 700 });
+    },
     state: () => {},
     now: () => now,
     schedule: (fn, ms) => {
@@ -281,14 +285,16 @@ test("continuous endpoint handles silence, fragments, duplicate results and canc
   advance(1700);
   assert.equal(sent.length, 0);
   say("and NoSQL");
-  advance(850);
+  advance(550);
   input.voice();
-  advance(1199);
+  advance(699);
   assert.equal(sent.length, 0);
   advance(1);
   assert.deepEqual(sent, ["Difference between SQL and NoSQL"]);
+  input.voice(true);
+  advance(150);
   say("What is React", false);
-  advance(1199);
+  advance(699);
   say("What is React.js?", true);
   say("What is React.js?", true);
   advance(1200);

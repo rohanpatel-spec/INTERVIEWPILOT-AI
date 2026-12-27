@@ -52,7 +52,17 @@ export function recordStatus(name, error) {
     else label = "Offline. Start Ollama and check port 11434.";
   }
   cache.set(name, {
-    until: Date.now() + (status === 429 ? 60000 : 10000),
+    until:
+      Date.now() +
+      (status === 429
+        ? Math.min(
+            300000,
+            Math.max(
+              1000,
+              (Number(error?.headers?.get?.("retry-after")) || 60) * 1000,
+            ),
+          )
+        : 10000),
     value: { enabled: false, label },
   });
   return label;
@@ -181,7 +191,7 @@ async function probe(name) {
   if (!found) throw Object.assign(Error(), { status: 404 });
   return { enabled: true, label: "Available" };
 }
-async function check(name) {
+export async function check(name) {
   const hit = cache.get(name);
   if (hit?.until > Date.now()) return hit.value;
   if (!pending.has(name))
@@ -222,13 +232,16 @@ export async function* localStream(data, messages, signal) {
       keep_alive: "10m",
       ...(status.thinking?.includes(model) ? { think: false } : {}),
       options: {
-        ...(env.OLLAMA_NUM_GPU==="0"?{num_gpu:0,num_thread:Math.min(6,os.availableParallelism())}:{}),num_ctx: 4096,
-        temperature: 0.25,
+        ...(env.OLLAMA_NUM_GPU === "0"
+          ? { num_gpu: 0, num_thread: Math.min(6, os.availableParallelism()) }
+          : {}),
+        num_ctx: 4096,
+        temperature: 0.2,
         num_predict:
           data.length === "Detailed"
             ? 850
             : data.length === "Short"
-              ? 220
+              ? 300
               : 450,
       },
     }),
