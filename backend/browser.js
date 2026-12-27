@@ -1,0 +1,157 @@
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+import { connect, close } from "./db.js";
+import { once } from "node:events";
+import assert from "node:assert/strict";
+process.env.CLIENT_URL = "http://localhost:5199";
+process.env.VITE_API_URL = "http://localhost:5099";
+const { create } = await import("./api.js");
+const { server, io } = create(async function* (provider, data) {
+  requests.push(data.question);
+  if (requests.length === 1)
+    await new Promise((resolve) => {
+      release = resolve;
+      setTimeout(resolve, 12000);
+    });
+  if (requests.length === 3) await new Promise((r) => setTimeout(r, 2400));
+  yield { text: "Test answer" };
+});
+const requests = [];
+let vite, browser, release;
+try {
+  await connect(true);
+  server.listen(5099);
+  await once(server, "listening");
+  vite = await createServer({ root: "frontend", server: { port: 5199 } });
+  await vite.listen();
+  browser = await chromium.launch({
+    channel: "msedge",
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
+  });
+  const page = await browser.newPage(),
+    errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    navigator.mediaDevices.getUserMedia = (opts) =>
+      window.deny
+        ? Promise.reject(new DOMException("Denied", "NotAllowedError"))
+        : real(opts);
+    AnalyserNode.prototype.getFloatTimeDomainData = function (arr) {
+      arr.fill(0);
+    };
+    window.starts = 0;
+    window.SpeechRecognition = class {
+      start() {
+        window.starts++;
+        window.engine = this;
+        this.onstart();
+      }
+      abort() {
+        window.aborted = true;
+      }
+    };
+    window.say = (text, final = true) => {
+      const item = [{ transcript: text }];
+      item.isFinal = final;
+      window.engine.onresult({ resultIndex: 0, results: [item] });
+    };
+  });
+  const click = (name) => page.getByText(name, { exact: true }).first().click();
+  await page.goto(process.env.CLIENT_URL);
+  await click("Start practicing");
+  await page.fill("[name=name]", "Browser Tester");
+  await page.fill("[name=email]", "test@example.org");
+  await page.fill("[name=password]", "test-password");
+  await click("Create account");
+  await click("Open live assistant");
+
+  const ready = () =>
+    page
+      .getByText("Listening", { exact: true })
+      .waitFor()
+      .catch(async (e) => {
+        console.log(errors, await page.locator("body").innerText());
+        throw e;
+      });
+  await page.evaluate(() => (window.deny = true));
+  await click("Start listening");
+  await page.getByText("Error", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => window.starts), 0);
+  await page.evaluate(() => (window.deny = false));
+  await click("Start listening");
+  await ready();
+  await page.evaluate(() => window.say("What is", false));
+  assert.equal(await page.getByText("What is", { exact: true }).count(), 0);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => {
+    window.say("What is React?");
+    window.say("What is React?");
+  });
+  await page.getByText("Generating answer", { exact: true }).waitFor();
+  await page.evaluate(() => window.say("What are React Hooks?", false));
+  await page.getByText("1 queued").waitFor();
+  release();
+  await page.getByText("What are React Hooks?", { exact: true }).waitFor();
+  await page.getByText("Answer completed", { exact: false }).waitFor();
+  assert.deepEqual(requests, ["What is React?", "What are React Hooks?"]);
+  await ready();
+  await page.evaluate(() => window.engine.onend());
+  await page.waitForFunction(() => window.starts === 2);
+  await page.evaluate(() => window.say("Explain MongoDB"));
+  await page.getByText("Generating answer", { exact: true }).waitFor();
+  await click("Stop listening");
+  await page.getByText("Stopped", { exact: true }).waitFor();
+  await page.waitForTimeout(2600);
+  assert.equal(await page.locator(".answer").first().innerText(), "");
+  await click("Start listening");
+  await ready();
+  await page.evaluate(() => window.say("Tell me about yourself"));
+  await page.getByText("Tell me about yourself", { exact: true }).waitFor();
+  await click("Pause");
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await ready();
+  await page.evaluate(() => window.say("What is SQL?"));
+  await click("Stop listening");
+  await page.waitForTimeout(1500);
+  assert.equal(requests.length, 4);
+  console.log(
+    "Denial, interim privacy, queued questions, recognition recovery, stop, restart and pause passed",
+  );
+
+  for (const width of [375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 850 });
+    for (const path of [
+      "live",
+      "dashboard",
+      "resume",
+      "history",
+      "settings",
+      "profile",
+    ]) {
+      await page.locator('nav a[href="/' + path + '"]').click();
+      await page.waitForTimeout(150);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        path + " " + width,
+      );
+    }
+    console.log("Layout passed", width);
+  }
+  assert.deepEqual(errors, []);
+  console.log("Browser flow passed");
+} finally {
+  await browser?.close();
+  await vite?.close();
+  await io.close();
+  await close();
+}
