@@ -24,33 +24,55 @@ export function sections(text) {
   return result;
 }
 
-// Keep short profiles intact. Rank excerpts from longer ones within the provider budget.
+// Rank excerpts within the provider budget and strip common contact details.
 export function resumeContext({ resume, question, context }, limit) {
   if (!resume) return;
-  const full = JSON.stringify(resume);
-  if (full.length <= limit) return full;
+
   const terms = new Set(
     [question, context?.at(-1)?.question]
       .join(" ")
       .toLowerCase()
       .match(/[\p{L}\p{N}+#]{3,}/gu) || [],
   );
+  const projectQuestion =
+    /projects?|architecture|workflow|database|apis?|प्रोजेक्ट/i.test(
+      [question, context?.at(-1)?.question].join(" "),
+    );
   const chunks = Object.entries(resume).flatMap(([heading, value]) =>
     String(value)
       .split("\n")
       .flatMap((line) => {
         const parts = [];
         for (let i = 0; i < line.length; i += 480) {
-          const text = heading + ": " + line.slice(i, i + 480);
+          const text =
+            heading +
+            ": " +
+            line
+              .slice(i, i + 480)
+              .replace(
+                /[^\s@]+@[^\s@]+|\+?\d[\d ()-]{8,}\d|https?:\/\/\S+/g,
+                "[redacted]",
+              );
           const lower = text.toLowerCase();
-          let score = 0;
+          let score = projectQuestion && heading === "Projects" ? 1 : 0;
           for (const term of terms) if (lower.includes(term)) score++;
           parts.push({ text, score });
         }
         return parts;
       }),
   );
-  return chunks
+  const relevant = chunks.filter((c) => c.score > 0);
+  const selected = relevant.length
+    ? relevant
+    : chunks
+        .filter(
+          (c) =>
+            c.text.startsWith("Overview:") ||
+            c.text.startsWith("Technical skills:") ||
+            c.text.startsWith("Skills:"),
+        )
+        .slice(0, 2);
+  return selected
     .sort((a, b) => b.score - a.score)
     .map((c) => c.text)
     .join("\n")

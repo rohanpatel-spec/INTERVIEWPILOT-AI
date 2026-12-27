@@ -83,6 +83,7 @@ const owner = { type: id, required: true, index: true };
 export const Resume = model("Resume", {
   owner: { ...owner, unique: true },
   text: String,
+  analysis: Object,
 });
 export const Preference = model("Preference", {
   owner: { ...owner, unique: true },
@@ -100,7 +101,14 @@ export const Question = model(
 );
 export const Answer = model(
   "AIAnswer",
-  { owner, key: String, question: id, text: String, provider: String },
+  {
+    owner,
+    key: String,
+    question: id,
+    text: String,
+    provider: String,
+    modelName: String,
+  },
   { owner: 1, key: 1 },
 );
 export const Usage = model(
@@ -110,6 +118,9 @@ export const Usage = model(
     provider: String,
     success: Boolean,
     tokens: Number,
+    inputTokens: Number,
+    outputTokens: Number,
+    modelName: String,
     latency: Number,
   },
   { owner: 1, createdAt: -1 },

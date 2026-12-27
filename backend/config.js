@@ -12,7 +12,13 @@ const defaults = {
   OpenAI: "gpt-5.4-mini",
   Gemini: "gemini-3.5-flash-lite",
 };
-const fields = ["OLLAMA_NUM_GPU",
+const fields = [
+  "DEEPGRAM_ENABLED",
+  "OPENAI_USER_IDS",
+  "OPENAI_MAX_OUTPUT_TOKENS",
+  "OPENAI_DAILY_LIMIT",
+  "OPENAI_MONTHLY_LIMIT",
+  "OLLAMA_NUM_GPU",
   "DEFAULT_AI_PROVIDER",
   "AI_FALLBACK_ENABLED",
   "ALLOW_PAID_APIS",

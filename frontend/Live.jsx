@@ -41,6 +41,30 @@ export default function Live() {
     r.current = { ...r.current, ...patch };
     display(r.current);
   }
+  function authorize() {
+    const provider = r.options.provider;
+    if (r.approval === provider) return true;
+    if (
+      provider === "OpenAI" &&
+      !confirm(
+        "Allow paid OpenAI answers for this session until Stop or leaving Live? Questions and recent context may also go to free fallback providers (Groq, Gemini, local Ollama).",
+      )
+    )
+      return false;
+    r.shareResume =
+      provider === "Ollama" ||
+      confirm(
+        "Include relevant saved resume excerpts in this session's answers? " +
+          (provider === "Auto" || provider === "OpenAI"
+            ? "Providers may include " +
+              (provider === "OpenAI" ? "OpenAI, " : "") +
+              "Groq, Gemini and local Ollama."
+            : provider + ".") +
+          " Cancel to answer without resume excerpts.",
+      );
+    r.approval = provider;
+    return true;
+  }
   function enqueue(question, ended = Date.now(), again = false, metrics = {}) {
     const q = question.trim();
     if (!q) return;
@@ -87,10 +111,7 @@ export default function Live() {
       return;
     }
     const allowPaid = r.options.provider === "OpenAI";
-    if (
-      allowPaid &&
-      !confirm("Send this question to OpenAI? Your account may be charged.")
-    ) {
+    if (!authorize()) {
       setCurrent({ meta: "Cancelled" });
       if (r.queue.length) queueMicrotask(pump);
       return;
@@ -112,6 +133,7 @@ export default function Live() {
       key: r.key,
       duration: seconds(),
       allowPaid,
+      shareResume: r.shareResume,
       localModel: r.models.includes(r.options.localModel)
         ? r.options.localModel
         : "",
@@ -125,6 +147,8 @@ export default function Live() {
     r.endpoint = null;
     clearTimeout(r.indicator);
     if (next !== "Paused") {
+      r.approval = null;
+      r.shareResume = false;
       r.queue = [];
       count(0);
       if (r.busy) {
@@ -140,10 +164,11 @@ export default function Live() {
     if (
       !r.consent &&
       !confirm(
-        "Continue only with permission from everyone and authorization to use AI. Audio goes to the selected speech service. Auto may send questions, context and saved resume details to Groq, Gemini or Ollama.",
+        "Continue only with permission from everyone and authorization to use AI. Audio goes to the selected speech service. Questions and recent context go to your selected AI providers.",
       )
     )
       return;
+    if (!authorize()) return;
     r.consent = true;
     warn("");
     const state = (value) => {
@@ -208,6 +233,10 @@ export default function Live() {
         e.message === "Sign in again" ? e.message : "Reconnecting to live API",
       ),
     );
+    socket.on("generating", (provider, model) => {
+      if (r.busy && !r.cancelled)
+        setCurrent({ engine: [provider, model].filter(Boolean).join(" · ") });
+    });
     socket.on("chunk", (text, apiFirst) => {
       if (!r.busy || r.cancelled) return;
       if (r.first == null) {
@@ -307,7 +336,9 @@ export default function Live() {
           </button>
         )}
         <button
-          disabled={!active && status !== "Paused" && !current?.busy}
+          disabled={
+            !active && status !== "Paused" && !current?.busy && !r.approval
+          }
           onClick={() => stop()}
         >
           <Square />
@@ -339,6 +370,7 @@ export default function Live() {
           <>
             <h3>{current.q}</h3>
             <p role="status">{current.meta}</p>
+            <small>{current.engine}</small>
           </>
         )}
         {current?.metrics?.apiFirst != null && (
@@ -386,6 +418,7 @@ export default function Live() {
       {past.map((a, i) => (
         <details className="box" key={i}>
           <summary>{a.q}</summary>
+          <small>{a.engine}</small>
           <CopyButton text={a.text} />
           <div className="answer">
             <Text>{a.text}</Text>

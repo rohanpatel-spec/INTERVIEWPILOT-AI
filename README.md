@@ -45,9 +45,9 @@ Open the app in a supported **external browser** such as current Chrome or Edge.
 
 Ollama Local is the default. Start with npm.cmd run dev. Windows development reuses Ollama on 127.0.0.1:11434 or tries the standard per-user executable if the port refuses connections. The server checks /api/tags, /api/show and /api/ps. Select an installed chat model in Live or Settings. The backend streams /api/chat over Socket.IO and requests a ten-minute keep-alive. Stop cancels an active answer. The model may stay in memory until the keep-alive expires.
 
-In backend/.env, DEFAULT_AI_PROVIDER=ollama selects local inference for new preferences. OLLAMA_MODEL sets a preferred installed name. If absent, the app ranks available models by size, memory and load status. OLLAMA_NUM_GPU=0 pins inference to CPU if GPU initialization times out. Leave it blank for Ollama's normal hardware selection. AI_FALLBACK_ENABLED=true permits free-provider fallback in Auto only. ALLOW_PAID_APIS=false disables paid OpenAI and Deepgram. Local mode never falls through to cloud services.
+In backend/.env, DEFAULT_AI_PROVIDER=ollama selects local inference for new preferences. OLLAMA_MODEL sets a preferred installed name. If absent, the app ranks available models by size, memory and load status. OLLAMA_NUM_GPU=0 pins inference to CPU if GPU initialization times out. Leave it blank for Ollama's normal hardware selection. AI_FALLBACK_ENABLED=true permits free-provider fallback in Auto and after OpenAI failures. ALLOW_PAID_APIS=false disables paid OpenAI and Deepgram. Paid speech also requires DEEPGRAM_ENABLED=true. Local mode never falls through to cloud services.
 
-No cloud key is required for local inference. The app needs at least one reachable model to answer. Auto tries Groq, Gemini and Ollama once each, in order. It never calls OpenAI. Direct selections stay with one provider. If enabled, OpenAI also requires confirmation per question in Live. The optional verification checkbox sends a draft to a second available free provider. The dashboard checks model metadata, not remaining quota. Status is cached for up to one minute.
+No cloud key is required for local inference. The app needs at least one reachable model to answer. Auto tries Groq, Gemini and Ollama once each, in order. It never calls OpenAI. Direct Groq, Gemini and Ollama selections stay with one provider. OpenAI requires consent per Live session. The optional verification checkbox sends a draft to a second available free provider. The dashboard checks model metadata, not remaining quota. Status is cached for up to one minute.
 
 ### Local Windows setup
 
@@ -94,7 +94,7 @@ Without a URI the development API first checks 127.0.0.1 port 27017, then starts
 - frontend/main.jsx handles React Router, context, Axios, account screens and preferences. Vite builds Tailwind, Inter and Lucide assets. Live.jsx lazy-loads Markdown and code highlighting. capture.js, public/pcm.js and detect.js implement browser input and question heuristics.
 - backend/server.js starts Express and Socket.IO. api.js validates inputs with Zod and scopes records to the authenticated owner. Accounts use bcrypt and eight-hour bearer JWTs in session storage. Sign-out or password changes revoke all account sessions. Helmet, CORS, HTTP and socket limits are enabled.
 - backend/db.js defines Mongoose users, resumes, preferences, sessions, questions, answers and usage. sections.js groups recognizable headings. ai.js handles the Deepgram WebSocket, Groq, OpenAI, local Ollama and Google streams, timeouts, cancellation and provider fallback. Conversation context is limited to three recent exchanges for local models and three for cloud models per socket and resets on reconnection.
-- The app saves no raw audio. Browser recognition may send audio to the browser vendor. Deepgram receives selected audio when used. Model providers receive questions, recent exchanges, job details and saved resume information. Remove sensitive details first. Review vendor retention terms. Usage metadata persists even when history is disabled. History deletion does not erase provider records. AI may make mistakes.
+- The app saves no raw audio. Browser recognition may send audio to the browser vendor. Deepgram receives selected audio when used. Model providers receive questions, recent exchanges, job details and, with approval, relevant resume excerpts. Remove sensitive details first. Review vendor retention terms. Usage metadata persists even when history is disabled. History deletion does not erase provider records. AI may make mistakes.
 
 ## Timing and provider selection
 
@@ -130,3 +130,11 @@ The production frontend at `https://interviewpilot-pi.vercel.app` uses the same 
 - If MongoDB fails, verify local disk space, download access, credentials, Atlas network rules and any existing process using .data. Never delete the database to resolve a lock.
 - For a disconnected live session check the API health, origin, proxy WebSocket support and login expiry. Sign in again if needed.
 - For missing transcripts check microphone permission, language and shared audio. Use manual text if speech services are unavailable. For model errors check model names, keys, quotas and network access. No first-token latency is guaranteed.
+
+## Optional OpenAI setup
+
+Use backend/.env locally and Render's private environment settings in production. Keep all provider keys off Vercel. Set OPENAI_API_KEY, OPENAI_MODEL=gpt-5.4-mini, DEFAULT_AI_PROVIDER=openai, ALLOW_PAID_APIS=true and AI_FALLBACK_ENABLED=true. Set OPENAI_USER_IDS to a comma-separated list of approved account IDs from Profile. A blank list blocks every paid OpenAI request. Local and production accounts have different IDs. Saved preferences override the default.
+
+Daily and monthly OpenAI request caps per account default to OPENAI_DAILY_LIMIT=30 and OPENAI_MONTHLY_LIMIT=300. UTC counters reserve each attempt before generation, including failed or cancelled attempts. Zero disables that budget. OPENAI_MAX_OUTPUT_TOKENS=2000 caps mode-specific limits. Provider-reported token counts may be unavailable for interrupted streams. These are request caps, not a currency budget.
+
+Stop listening or leave Live to end session approval. Declining resume sharing still allows questions and conversation context. When fallback is enabled, OpenAI failures can route to enabled free-tier Groq, Gemini or local Ollama. Only mark cloud projects free-tier when billing is disabled.

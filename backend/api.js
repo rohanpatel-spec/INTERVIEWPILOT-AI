@@ -1,3 +1,4 @@
+import { approved } from "./openaiPolicy.js";
 import { providerStatus } from "./providers.js";
 import { sections } from "./sections.js";
 import express from "express";
@@ -60,12 +61,15 @@ const options = z.object({
   provider: z
     .enum(["Auto", "Groq", "Ollama", "OpenAI", "Gemini", "Hybrid"])
     .default(
-      env.DEFAULT_AI_PROVIDER?.toLowerCase() === "auto" ||
-        (!env.DEFAULT_AI_PROVIDER &&
-          env.GROQ_FREE_TIER === "true" &&
-          !!env.GROQ_API_KEY)
-        ? "Auto"
-        : "Ollama",
+      () =>
+        ({
+          openai: "OpenAI",
+          auto: "Auto",
+          groq: "Groq",
+          gemini: "Gemini",
+          ollama: "Ollama",
+        })[env.DEFAULT_AI_PROVIDER?.toLowerCase()] ||
+        (env.GROQ_FREE_TIER === "true" && env.GROQ_API_KEY ? "Auto" : "Ollama"),
     ),
   localModel: str(160).default(""),
   length: z.enum(["Short", "Medium", "Detailed", "Code"]).default("Short"),
@@ -86,6 +90,7 @@ const request = options.extend({
   duration: z.number().int().nonnegative().max(864000),
   again: bool.optional(),
   allowPaid: bool.default(false),
+  shareResume: bool.default(false),
 });
 async function authenticate(token) {
   const { sub, v, exp } = jwt.verify(token, env.JWT_SECRET, {
@@ -142,12 +147,10 @@ export function create(source, Factory) {
   app.get("/health", (r, res) => {
     let ok = mongoose.connection.readyState === 1;
     const revision = env.RENDER_GIT_COMMIT;
-    res
-      .status(ok ? 200 : 503)
-      .json({
-        mongodb: ok ? "connected" : "offline",
-        revision: /^[a-f0-9]{40}$/i.test(revision || "") ? revision : undefined,
-      });
+    res.status(ok ? 200 : 503).json({
+      mongodb: ok ? "connected" : "offline",
+      revision: /^[a-f0-9]{40}$/i.test(revision || "") ? revision : undefined,
+    });
   });
   function issue(res, u) {
     res.json({
@@ -187,21 +190,28 @@ export function create(source, Factory) {
       res.status(401).send("Sign in again");
     }
   });
-  const statuses = async () =>
-    source
+  const statuses = async (user) => {
+    const all = source
       ? Object.fromEntries(
           ["Groq", "Gemini", "Ollama", "OpenAI"].map((p) => [
             p,
             { enabled: true, label: "Test adapter" },
           ]),
         )
-      : providerStatus();
+      : await providerStatus();
+    if (!approved(user.id) && all.OpenAI.enabled)
+      all.OpenAI = {
+        enabled: false,
+        label: "Account not approved for paid access",
+      };
+    return all;
+  };
   app.get("/providers", async (r, res) =>
-    res.set("Cache-Control", "no-store").json(await statuses()),
+    res.set("Cache-Control", "no-store").json(await statuses(r.user)),
   );
   app.get("/me", async (r, res) => {
     const [providers, preference] = await Promise.all([
-      statuses(),
+      statuses(r.user),
       Preference.findOne(r.scope).select("settings").lean(),
     ]);
     const saved = preference?.settings || {},
@@ -209,11 +219,15 @@ export function create(source, Factory) {
         ...saved,
         delay: Math.max(500, Math.min(2500, saved.delay || 700)),
       });
-    if (["Hybrid", "OpenAI"].includes(settings.provider))
-      settings.provider = "Ollama";
+    if (
+      settings.provider === "Hybrid" ||
+      (settings.provider === "OpenAI" && !providers.OpenAI.enabled)
+    )
+      settings.provider = "Auto";
     if (!providers.Ollama.models?.includes(settings.localModel))
       settings.localModel = providers.Ollama.model || "";
     res.json({
+      accountId: r.user.id,
       name: r.user.name,
       email: r.user.email,
       settings,
@@ -222,7 +236,10 @@ export function create(source, Factory) {
         ...Object.fromEntries(
           Object.entries(providers).map(([k, v]) => [k, v.enabled]),
         ),
-        Deepgram: env.ALLOW_PAID_APIS === "true" && !!env.DEEPGRAM_API_KEY,
+        Deepgram:
+          env.ALLOW_PAID_APIS === "true" &&
+          env.DEEPGRAM_ENABLED === "true" &&
+          !!env.DEEPGRAM_API_KEY,
       },
     });
   });
@@ -245,7 +262,7 @@ export function create(source, Factory) {
   });
   app.put("/local-model", async (r, res) => {
     const name = str(160).parse(r.body?.model);
-    if (!(await statuses()).Ollama.models?.includes(name))
+    if (!(await statuses(r.user)).Ollama.models?.includes(name))
       return res.status(400).send("Choose an installed local model.");
     await Preference.updateOne(
       r.scope,
@@ -288,7 +305,12 @@ export function create(source, Factory) {
   );
   app.put("/resume", async (r, res) => {
     let text = str(30000).parse(r.body?.text);
-    if (text) await Resume.updateOne(r.scope, { text }, { upsert: true });
+    if (text)
+      await Resume.updateOne(
+        r.scope,
+        { text, analysis: sections(text) },
+        { upsert: true },
+      );
     else await Resume.deleteOne(r.scope);
     res.sendStatus(204);
   });
@@ -394,11 +416,10 @@ export function create(source, Factory) {
       if (!parsed.success) return fail("Check question and settings.");
       const d = parsed.data,
         scope = { owner, key: d.key };
-      if (
-        d.provider === "OpenAI" &&
-        (!d.allowPaid || env.ALLOW_PAID_APIS !== "true")
-      )
-        return fail("OpenAI requires explicit consent.");
+      if (d.provider === "OpenAI" && (!d.allowPaid || !approved(owner)))
+        return fail(
+          "OpenAI requires explicit consent and an approved account.",
+        );
       if (busy.has(u.id)) return fail("Generation already in progress");
       const normalized = d.question
         .toLowerCase()
@@ -422,18 +443,30 @@ export function create(source, Factory) {
             owner,
             createdAt: { $gt: new Date(Date.now() - 60000) },
           }).limit(20),
-          Resume.findOne({ owner }).select("text").lean(),
+          d.shareResume || d.provider === "Ollama"
+            ? Resume.findOne({ owner }).select("text analysis updatedAt").lean()
+            : null,
         ]);
         if (active.signal.aborted) return fail("Cancelled");
         if (used >= 20) return fail("Please wait a minute before retrying.");
-        if (session !== d.key) {
-          session = d.key;
+        const scopeKey = [
+          d.key,
+          d.shareResume,
+          d.provider,
+          profile?.updatedAt,
+        ].join(":");
+        if (session !== scopeKey) {
+          session = scopeKey;
           context = [];
         }
         const resume = profile?.text;
         const result = await generate(
           owner,
-          { ...d, resume: resume ? sections(resume) : undefined, context },
+          {
+            ...d,
+            resume: resume ? profile.analysis || sections(resume) : undefined,
+            context,
+          },
           active.signal,
           (...args) => {
             if (!active.signal.aborted) s.emit(...args);

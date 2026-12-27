@@ -21,7 +21,7 @@ export function plan(data) {
     return env.AI_FALLBACK_ENABLED === "false" ? ["Ollama"] : freeOrder;
   if (data.provider === "OpenAI")
     return env.ALLOW_PAID_APIS === "true" && data.allowPaid === true
-      ? ["OpenAI"]
+      ? ["OpenAI", ...(env.AI_FALLBACK_ENABLED === "true" ? freeOrder : [])]
       : [];
   return freeOrder.includes(data.provider) ? [data.provider] : [];
 }
@@ -29,12 +29,13 @@ export function recordStatus(name, error) {
   const status = error?.status,
     detail = String(error?.message || "") + String(error?.code || "");
   let label = "Offline";
-  if (
-    status === 429 ||
-    status === 402 ||
-    /insufficient_quota|quota exceeded|billing/i.test(detail)
-  )
-    label = "Rate limited · check quota";
+  if (status === 402 || /insufficient_quota|billing/i.test(detail))
+    label = "Insufficient credits or billing unavailable";
+  else if (status === 429 || /quota exceeded/i.test(detail))
+    label = "Rate limited · retry later";
+  else if (/interrupted/i.test(detail)) label = "Stream interrupted · retry";
+  else if (/network|connection|fetch failed/i.test(detail))
+    label = "Network unavailable · retry";
   else if ([401, 403].includes(status) || /api key not valid/i.test(detail))
     label = "Not configured · check key permissions";
   else if (status === 404) label = "Offline · model unavailable";
@@ -189,7 +190,7 @@ async function probe(name) {
           payload.supportedGenerationMethods?.includes("generateContent")
         : payload.id === model;
   if (!found) throw Object.assign(Error(), { status: 404 });
-  return { enabled: true, label: "Available" };
+  return { enabled: true, label: "Available", model };
 }
 export async function check(name) {
   const hit = cache.get(name);

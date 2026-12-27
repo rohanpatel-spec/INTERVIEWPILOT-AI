@@ -400,7 +400,12 @@ export function Select({
             title={unavailable[v] || undefined}
           >
             {label === "AI provider"
-              ? { OpenAI: "OpenAI Optional", Ollama: "Ollama Local" }[v] || v
+              ? {
+                  OpenAI: "OpenAI (ChatGPT)",
+                  Groq: "Groq AI",
+                  Gemini: "Gemini AI",
+                  Ollama: "Ollama Local",
+                }[v] || v
               : v}
           </option>
         ))}
@@ -544,7 +549,10 @@ export function Choices({ s, set, full }) {
         </p>
       )}
       {s.provider === "OpenAI" && (
-        <p>Optional paid provider. Confirm each request in Live.</p>
+        <p>
+          Paid OpenAI usage requires approval in Live. Stop listening to end
+          approval.
+        </p>
       )}
       {full && (
         <>
@@ -616,6 +624,7 @@ function Profile() {
         }}
       >
         <h2>Profile</h2>
+        <p>Account ID · {user.accountId}</p>
         {user.email}
         <label>
           Name
@@ -779,6 +788,11 @@ function Archive() {
               {items.map((i) => (
                 <section key={i._id}>
                   <h3>{i.text}</h3>
+                  <small>
+                    {[i.answer?.provider, i.answer?.modelName]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
                   <Text>{i.answer?.text}</Text>
                   <CopyButton text={i.answer?.text} />
                 </section>

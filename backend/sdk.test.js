@@ -12,6 +12,12 @@ for (const provider of ["OpenAI", "Gemini", "Groq"]) {
       assert.match(init.body, /structured Markdown/);
       assert.match(init.body, /verified resume context/);
       assert.match(init.body, /SkillsFixture/);
+      if (provider === "OpenAI") {
+        const body = JSON.parse(init.body);
+        assert.equal(body.store, false);
+        assert.equal(body.stream_options.include_usage, true);
+        assert.ok(body.max_completion_tokens <= 320);
+      }
       if (provider === "Groq") {
         const body = JSON.parse(init.body);
         assert.equal(body.temperature, 0.2);
@@ -22,7 +28,11 @@ for (const provider of ["OpenAI", "Gemini", "Groq"]) {
       called = true;
       const event =
         provider !== "Gemini"
-          ? { choices: [{ delta: { content: "Answer" } }] }
+          ? {
+              choices: [
+                { finish_reason: "stop", delta: { content: "Answer" } },
+              ],
+            }
           : {
               candidates: [
                 { content: { role: "model", parts: [{ text: "Answer" }] } },
@@ -90,4 +100,38 @@ test("Retrieve relevant projects beyond the initial resume budget", () => {
     assert.ok(excerpt.length <= limit);
     assert.match(excerpt, /AtlasBoard used React/);
   }
+});
+
+test("Minimize unrelated sections and redact contact information", () => {
+  const excerpt = resumeContext(
+    {
+      question: "Explain CedarBoard",
+      resume: {
+        Projects: "CedarBoard contact test@example.org +1 415 555 0100",
+        Education: "Unrelated degree",
+      },
+    },
+    3200,
+  );
+  assert.match(excerpt, /CedarBoard/);
+  assert.doesNotMatch(excerpt, /example.org|415|Unrelated/);
+});
+test("Reject a truncated OpenAI stream", async (t) => {
+  process.env.OPENAI_API_KEY = "interruption-fixture";
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n', {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  );
+  await assert.rejects(async () => {
+    for await (const chunk of sdk(
+      "OpenAI",
+      { question: "test", length: "Short" },
+      AbortSignal.timeout(2000),
+    ))
+      assert.equal(chunk.text, "partial");
+  }, /interrupted/);
 });

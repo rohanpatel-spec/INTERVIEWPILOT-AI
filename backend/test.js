@@ -1,4 +1,5 @@
 import { wav } from "./whisper.js";
+import { reserve } from "./openaiPolicy.js";
 import { plan, loopback } from "./providers.js";
 import { sections } from "./sections.js";
 import test from "node:test";
@@ -60,7 +61,7 @@ test(
       if (request.question === "Slow") await sleep(2000, null, { signal });
       if (provider === "Groq" && request.question === "Fallback") throw Error();
       yield { text: "Hello " };
-      yield { text: "world", tokens: 2 };
+      yield { text: "world", tokens: 5, inputTokens: 3, outputTokens: 2 };
     }
     const { server, io: hub } = create(mock, Speech);
     t.after(async () => {
@@ -159,6 +160,7 @@ test(
     const payload = {
       key: randomUUID(),
       question: "Fallback",
+      shareResume: true,
       provider: "Auto",
       history: true,
       duration: 22,
@@ -207,6 +209,53 @@ test(
           question: "No consent",
         });
         assert.match((await once(socket, "failure"))[0], /consent/);
+      },
+    );
+    await t.test(
+      "Paid access, resume consent, metering and free fallback",
+      async () => {
+        const id = (await a.get("/me")).data.accountId;
+        const paid = {
+          ...payload,
+          provider: "OpenAI",
+          question: "Paid test",
+          allowPaid: true,
+          shareResume: false,
+          history: false,
+        };
+        process.env.ALLOW_PAID_APIS = "true";
+        process.env.OPENAI_USER_IDS = "";
+        socket.emit("ask", paid);
+        assert.match((await once(socket, "failure"))[0], /approved/);
+        process.env.OPENAI_USER_IDS = id;
+        process.env.OPENAI_DAILY_LIMIT = "1";
+        process.env.OPENAI_MONTHLY_LIMIT = "2";
+        process.env.AI_FALLBACK_ENABLED = "true";
+        socket.emit("ask", paid);
+        assert.deepEqual(await once(socket, "done"), ["OpenAI"]);
+        assert.equal(data.resume, undefined);
+        assert.equal(data.context.length, 0);
+        const usage = await Usage.findOne({ provider: "OpenAI" }).lean();
+        assert.equal(usage.inputTokens, 3);
+        assert.equal(usage.outputTokens, 2);
+        socket.emit("ask", { ...paid, question: "Daily cap" });
+        assert.deepEqual(await once(socket, "done"), ["Groq"]);
+        assert.equal(await Usage.countDocuments({ provider: "OpenAI" }), 1);
+        process.env.ALLOW_PAID_APIS = "false";
+      },
+    );
+    await t.test(
+      "Concurrent daily reservations and UTC monthly reset",
+      async () => {
+        const id = randomUUID();
+        process.env.OPENAI_DAILY_LIMIT = "1";
+        process.env.OPENAI_MONTHLY_LIMIT = "2";
+        const day = new Date("2026-03-01T00:00:00Z");
+        const results = await Promise.all([reserve(id, day), reserve(id, day)]);
+        assert.equal(results.filter(Boolean).length, 1);
+        assert.ok(await reserve(id, new Date("2026-03-02")));
+        assert.equal(await reserve(id, new Date("2026-03-03")), false);
+        assert.ok(await reserve(id, new Date("2026-04-01")));
       },
     );
     await t.test("cancellation and revocation", async () => {
