@@ -13,6 +13,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL
-        sync: false
+        value: https://interviewpilot-pi.vercel.app
       - key: MONGODB_URI
         sync: false

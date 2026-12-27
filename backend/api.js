@@ -22,8 +22,30 @@ import {
   Usage,
 } from "./db.js";
 import { generate, speech } from "./ai.js";
-const env = process.env,
-  origin = env.CLIENT_URL || "http://localhost:5173";
+const env = process.env;
+const origins = new Set([
+  "http://localhost:5173",
+  "https://interviewpilot-pi.vercel.app",
+]);
+const client = env.CLIENT_URL?.trim();
+if (client) {
+  const url = new URL(client.includes("://") ? client : "https://" + client);
+  if (
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash ||
+    (url.protocol !== "https:" &&
+      !(url.protocol === "http:" && url.hostname === "localhost"))
+  ) {
+    throw new Error(
+      "CLIENT_URL must be an HTTPS origin or a local development origin.",
+    );
+  }
+  origins.add(url.origin);
+}
+const origin = [...origins];
 const str = (n) => z.string().trim().max(n);
 const name = str(70).min(1),
   email = str(254).email().toLowerCase(),
@@ -100,7 +122,7 @@ export function create(source, Factory) {
       cors: { origin },
       maxHttpBufferSize: 64000,
       allowRequest: (r, cb) =>
-        cb(null, !r.headers.origin || r.headers.origin === origin),
+        cb(null, !r.headers.origin || origins.has(r.headers.origin)),
     });
   if (env.NODE_ENV === "production") app.set("trust proxy", 1);
   app.use(

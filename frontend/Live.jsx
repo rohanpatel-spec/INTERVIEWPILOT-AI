@@ -1,10 +1,10 @@
 import { useState, useEffect, useContext, useRef } from "react";
-import { io } from "socket.io-client";
+import { connectLive } from "./api";
 import Markdown from "react-markdown";
 import highlight from "rehype-highlight";
 import "highlight.js/styles/github-dark.css";
 import { Mic, Pause, Square, Sparkles, RefreshCw, Clock } from "lucide-react";
-import { AppContext, Choices, Select, CopyButton, url } from "./main";
+import { AppContext, Choices, Select, CopyButton } from "./main";
 import { capture } from "./capture";
 import { endpoint } from "./detect";
 
@@ -173,10 +173,7 @@ export default function Live() {
     );
   }
   useEffect(() => {
-    const socket = (r.socket = io(url, {
-      auth: { token: sessionStorage.token },
-      reconnectionAttempts: 6,
-    }));
+    const socket = (r.socket = connectLive());
     function save() {
       if (socket.connected && r.options.history)
         socket.emit("duration", { key: r.key, duration: seconds() });

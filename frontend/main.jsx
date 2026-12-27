@@ -33,16 +33,10 @@ import {
   Copy,
   VolumeX,
 } from "lucide-react";
-import axios from "axios";
+import { api } from "./api";
 import "@fontsource-variable/inter";
 import "./style.css";
 const Live = lazy(() => import("./Live"));
-export const url = import.meta.env.VITE_API_URL || "http://localhost:5000";
-export const api = axios.create({ baseURL: url, timeout: 15000 });
-api.interceptors.request.use((c) => {
-  c.headers.Authorization = "Bearer " + sessionStorage.token;
-  return c;
-});
 export const AppContext = createContext();
 const useApp = () => useContext(AppContext);
 const links = [

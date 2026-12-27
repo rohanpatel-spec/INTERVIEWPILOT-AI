@@ -109,6 +109,8 @@ Run node backend/live-check.js with Ollama running to verify real local answers 
 
 ## Deployment
 
+The production frontend at `https://interviewpilot-pi.vercel.app` uses the same Render origin for REST and Socket.IO. On Vercel, set `VITE_API_URL=https://interviewpilot-ai-aj6k.onrender.com` for Production and rebuild to apply changes. On Render, set `CLIENT_URL=https://interviewpilot-pi.vercel.app` and `NODE_ENV=production`. Keep `MONGODB_URI` and `JWT_SECRET` on Render only. Let Render assign `PORT`. Local development defaults to frontend port 5173 and API port 5000.
+
 1. Create an Atlas database user scoped to interviewpilot_ai. Restrict network access to approved backend egress addresses. Set MONGODB_URI from the Atlas driver connection dialog.
 2. Deploy render.yaml from the repository root as one Render web service. Configure the secrets and exact HTTPS CLIENT_URL. The service runs npm ci --omit=dev and npm start. Verify /health returns connected. Keep one instance because live context and rate limits are process-local.
 3. On Vercel use frontend as the root, include files outside the root for the parent package, set install command to cd .. && npm ci and build command to cd .. && npm run build. Output is dist relative to frontend. Set VITE_API_URL to the Render HTTPS origin. frontend/vercel.json provides SPA routing.

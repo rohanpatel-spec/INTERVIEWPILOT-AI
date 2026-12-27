@@ -80,6 +80,37 @@ test(
       password = "strong-secret-123",
       body = { email: "a@example.org", password, name: "Alice" };
     assert.equal((await anon.get("/health")).data.mongodb, "connected");
+    await t.test(
+      "REST preflights and Socket.IO accept only configured browser origins",
+      async () => {
+        for (const origin of [
+          "http://localhost:5173",
+          "https://interviewpilot-pi.vercel.app",
+          "https://interviewpilot-pi.vercel.app.example.org",
+        ]) {
+          const allowed = !origin.endsWith(".example.org");
+          const preflight = await anon.options("/register", {
+            headers: {
+              Origin: origin,
+              "Access-Control-Request-Method": "POST",
+              "Access-Control-Request-Headers": "authorization,content-type",
+            },
+          });
+          assert.equal(
+            preflight.headers["access-control-allow-origin"],
+            allowed ? origin : undefined,
+          );
+          const socket = await anon.get("/socket.io/?EIO=4&transport=polling", {
+            headers: { Origin: origin },
+          });
+          assert.equal(socket.status, allowed ? 200 : 403);
+          assert.equal(
+            socket.headers["access-control-allow-origin"],
+            allowed ? origin : undefined,
+          );
+        }
+      },
+    );
     assert.equal((await anon.get("/me")).status, 401);
     assert.equal(
       (await anon.post("/login", { email: { $ne: null }, password })).status,
