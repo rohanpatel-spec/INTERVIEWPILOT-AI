@@ -237,12 +237,11 @@ export async function* localStream(data, messages, signal) {
           : {}),
         num_ctx: 4096,
         temperature: 0.2,
-        num_predict:
-          data.length === "Detailed"
-            ? 850
-            : data.length === "Short"
-              ? 300
-              : 450,
+        num_predict: ["Detailed", "Code"].includes(data.length)
+          ? 850
+          : data.length === "Short"
+            ? 300
+            : 450,
       },
     }),
   });

@@ -1,27 +1,10 @@
-import { memo, useState, useEffect, useContext, useRef } from "react";
+import { useState, useEffect, useContext, useRef } from "react";
 import { connectLive } from "./api";
-import Markdown from "react-markdown";
-import highlight from "rehype-highlight";
-import "highlight.js/styles/github-dark.css";
+import Text from "./AnswerMarkdown";
 import { Mic, Pause, Square, Sparkles, RefreshCw, Clock } from "lucide-react";
 import { AppContext, Choices, Select, CopyButton } from "./main";
 import { capture } from "./capture";
 import { endpoint } from "./detect";
-
-const Text = memo(function Text({ children }) {
-  return (
-    <Markdown
-      skipHtml
-      rehypePlugins={[highlight]}
-      components={{
-        img: () => null,
-        a: ({ children }) => <span>{children}</span>,
-      }}
-    >
-      {children}
-    </Markdown>
-  );
-});
 
 export default function Live() {
   const { user, msg, checkProviders } = useContext(AppContext);
@@ -383,11 +366,7 @@ export default function Live() {
           }}
         >
           {current?.text ? (
-            current.busy ? (
-              <div className="whitespace-pre-wrap">{current.text}</div>
-            ) : (
-              <Text>{current.text}</Text>
-            )
+            <Text streaming={current.busy}>{current.text}</Text>
           ) : (
             !current && (
               <div className="empty">

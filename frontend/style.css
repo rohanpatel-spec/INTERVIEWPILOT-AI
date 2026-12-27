@@ -412,3 +412,71 @@ pre {
 .focusAnswer .empty {
   padding-top: 7vh;
 }
+
+.markdown {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  font-size: 1.1em;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 1em 0 0.4em;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown p,
+.markdown li,
+.markdown td {
+  white-space: pre-wrap;
+  color: inherit;
+}
+.markdown :is(p, ul, ol, pre, .tableScroll) {
+  margin: 0.6em 0;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown :is(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+.markdown li {
+  display: list-item;
+  margin: 0.35em 0;
+}
+.markdown li:has(> p) {
+  white-space: normal;
+}
+.markdown strong {
+  font-weight: 700;
+}
+.markdown pre,
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.markdown pre {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.markdown table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.markdown :is(th, td) {
+  border: 1px solid #8886;
+  padding: 0.4em 0.65em;
+  text-align: left;
+  min-width: 7em;
+  vertical-align: top;
+}
+.markdown th {
+  background: #8882;
+}

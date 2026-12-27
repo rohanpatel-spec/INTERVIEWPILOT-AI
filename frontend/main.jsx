@@ -1,3 +1,4 @@
+import { cleanAnswer } from "../answerFormat";
 import React, {
   createContext,
   useState as state,
@@ -36,6 +37,7 @@ import {
 import { api } from "./api";
 import "@fontsource-variable/inter";
 import "./style.css";
+const Text = lazy(() => import("./AnswerMarkdown"));
 const Live = lazy(() => import("./Live"));
 export const AppContext = createContext();
 const useApp = () => useContext(AppContext);
@@ -470,7 +472,17 @@ export function Choices({ s, set, full }) {
           value={roles.includes(s.mode) ? s.mode : "Custom"}
           set={(v) => change("mode", v === "Custom" ? "" : v)}
         />
-        {select("Answer length", "length", ["Short", "Medium", "Detailed"])}
+        {select("Answer mode", "length", [
+          "Short",
+          "Medium",
+          "Detailed",
+          "Code",
+        ])}
+        {select("Answer language", "answerLanguage", [
+          "English",
+          "Hindi",
+          "Hindi + English",
+        ])}
         {!roles.includes(s.mode) && (
           <label>
             Custom role
@@ -536,7 +548,7 @@ export function Choices({ s, set, full }) {
       )}
       {full && (
         <>
-          {select("Language · English / Hindi / Gujarati", "language", [
+          {select("Speech language · English / Hindi / Gujarati", "language", [
             "en",
             "hi",
             "gu",
@@ -704,7 +716,7 @@ export function CopyButton({ text }) {
     <button
       disabled={!text}
       onClick={() =>
-        navigator.clipboard.writeText(text).then(
+        navigator.clipboard.writeText(cleanAnswer(text)).then(
           () => msg("Copied"),
           () => msg("Clipboard unavailable"),
         )
@@ -767,7 +779,7 @@ function Archive() {
               {items.map((i) => (
                 <section key={i._id}>
                   <h3>{i.text}</h3>
-                  <p className="whitespace-pre-wrap">{i.answer?.text}</p>
+                  <Text>{i.answer?.text}</Text>
                   <CopyButton text={i.answer?.text} />
                 </section>
               ))}

@@ -68,11 +68,14 @@ const options = z.object({
         : "Ollama",
     ),
   localModel: str(160).default(""),
-  length: z.enum(["Short", "Medium", "Detailed"]).default("Short"),
+  length: z.enum(["Short", "Medium", "Detailed", "Code"]).default("Short"),
   mode: str(100).min(1).default("General"),
   primary: z.enum(["OpenAI", "Gemini"]).default("OpenAI"),
   verify: bool.default(false),
   history: bool.default(false),
+  answerLanguage: z
+    .enum(["English", "Hindi", "Hindi + English"])
+    .default("English"),
   language: z.enum(["en", "hi", "gu"]).default("en"),
   job: str(5000).default(""),
   delay: z.number().int().min(500).max(2500).default(700),
@@ -138,7 +141,13 @@ export function create(source, Factory) {
   );
   app.get("/health", (r, res) => {
     let ok = mongoose.connection.readyState === 1;
-    res.status(ok ? 200 : 503).json({ mongodb: ok ? "connected" : "offline" });
+    const revision = env.RENDER_GIT_COMMIT;
+    res
+      .status(ok ? 200 : 503)
+      .json({
+        mongodb: ok ? "connected" : "offline",
+        revision: /^[a-f0-9]{40}$/i.test(revision || "") ? revision : undefined,
+      });
   });
   function issue(res, u) {
     res.json({

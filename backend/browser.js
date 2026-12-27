@@ -6,12 +6,34 @@ import assert from "node:assert/strict";
 process.env.CLIENT_URL = "http://localhost:5199";
 process.env.VITE_API_URL = "http://localhost:5099";
 const { create } = await import("./api.js");
+const first =
+  "## Project Overview\n\n- **Stack** - **Database**\n\n---\n\n## Workflow\n\n1. Read\n2. **W";
+const last =
+  "rite**\n\n| A | B |\n|---|---|\n| x | y |\n\n```js\n// " +
+  "x".repeat(200) +
+  "\n---\n```\n\n<img src=x onerror=alert(1)>\n\n![image](https://example.invalid)";
+let resumeStream,
+  passes = 0;
 const { server, io } = create(async function* (provider, data) {
   if (process.argv.includes("--benchmark")) {
     for (let i = 0; i < 5; i++) {
       await new Promise((r) => setTimeout(r, i ? 50 : 100));
       yield { text: "chunk" + i + " " };
     }
+    return;
+  }
+  if (data.question === "Explain project workflow") {
+    assert.equal(data.length, "Code");
+    assert.equal(data.answerLanguage, "Hindi + English");
+    const gate =
+      passes++ === 0
+        ? new Promise((r) => {
+            resumeStream = r;
+          })
+        : Promise.resolve();
+    yield { text: first };
+    await gate;
+    yield { text: last };
     return;
   }
   requests.push(data.question);
@@ -170,6 +192,64 @@ try {
     await click("Stop listening");
     await page.waitForTimeout(1500);
     assert.equal(requests.length, 4);
+    await page.locator('nav a[href="/settings"]').click();
+    await page.getByLabel("Answer mode").selectOption("Code");
+    await page.getByLabel("Answer language").selectOption("Hindi + English");
+    await page.getByLabel("Save interview history").check();
+    await click("Save preferences");
+    await page.getByText("Preferences saved").first().waitFor();
+    await page.locator('nav a[href="/live"]').click();
+    await click("Type a question instead");
+    await page.getByLabel("Manual question").fill("Explain project workflow");
+    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    const area = page.locator(".focusAnswer .markdown");
+    await area.locator("ul li strong").nth(1).waitFor();
+    assert.equal(await area.locator("ol li").count(), 2);
+    resumeStream();
+    await area.locator("table td").first().waitFor();
+    await page.getByText("Regenerate", { exact: true }).first().waitFor();
+    assert.equal(await area.locator("hr,img").count(), 0);
+    assert.equal(await area.locator("h2").count(), 2);
+    await page.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (t) => {
+            window.copied = t;
+          },
+        },
+      }),
+    );
+    await page
+      .locator(".focusAnswer button")
+      .filter({ hasText: "Copy" })
+      .click();
+    assert.equal(
+      await page.evaluate(() => window.copied),
+      (first + last)
+        .replace(" - **Database", "\n- **Database")
+        .replace("\n---\n", "\n\n"),
+    );
+    await click("Regenerate");
+    await area.locator("pre code").waitFor();
+    await page.getByText("Regenerate", { exact: true }).first().waitFor();
+    assert.equal(passes, 2);
+    await page.locator('nav a[href="/history"]').click();
+    await page.locator("details.box summary").first().click();
+    await page.locator(".markdown table").first().waitFor();
+    assert.match(
+      await page.locator(".markdown pre").first().innerText(),
+      /---/,
+    );
+    for (const width of [375, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    console.log("Streaming, copy, regenerate and saved Markdown passed");
+
     console.log(
       "Denial, interim privacy, queued questions, recognition recovery, stop, restart and pause passed",
     );

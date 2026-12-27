@@ -1,6 +1,7 @@
+import { resumeContext } from "./sections.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sdk } from "./ai.js";
+import { sdk, answerPrompt } from "./ai.js";
 for (const provider of ["OpenAI", "Gemini", "Groq"]) {
   test(provider + " SDK parses mocked SSE", async (t) => {
     process.env[provider.toUpperCase() + "_API_KEY"] = "test";
@@ -8,6 +9,9 @@ for (const provider of ["OpenAI", "Gemini", "Groq"]) {
       provider === "Groq" ? "openai/gpt-oss-20b" : "test-model";
     let called = false;
     t.mock.method(globalThis, "fetch", async (url, init) => {
+      assert.match(init.body, /structured Markdown/);
+      assert.match(init.body, /verified resume context/);
+      assert.match(init.body, /SkillsFixture/);
       if (provider === "Groq") {
         const body = JSON.parse(init.body);
         assert.equal(body.temperature, 0.2);
@@ -35,7 +39,11 @@ for (const provider of ["OpenAI", "Gemini", "Groq"]) {
     let text = "";
     for await (const c of sdk(
       provider,
-      { question: "test", length: "Short" },
+      {
+        question: "test",
+        resume: { Skills: "SkillsFixture" },
+        length: "Short",
+      },
       AbortSignal.timeout(2000),
     ))
       text += c.text || "";
@@ -43,3 +51,43 @@ for (const provider of ["OpenAI", "Gemini", "Groq"]) {
     assert.equal(text, "Answer");
   });
 }
+
+import { cleanAnswer } from "../answerFormat.js";
+test("Answer modes, languages and Markdown boundaries", () => {
+  for (const [length, expected] of Object.entries({
+    Short: /2–4/,
+    Medium: /example/,
+    Detailed: /complete technical/,
+    Code: /fenced block/,
+  })) {
+    const prompt = answerPrompt({ length });
+    assert.match(prompt, expected);
+    assert.match(prompt, /simple professional English/);
+    assert.match(prompt, /only verified details/);
+  }
+  assert.match(answerPrompt({ answerLanguage: "Hindi" }), /Write in Hindi/);
+  assert.match(
+    answerPrompt({ answerLanguage: "Hindi + English" }),
+    /Mix Hindi/,
+  );
+  const code = "\n```js\n---\n1. a 2. b\n```\n|---|---|";
+  assert.equal(
+    cleanAnswer("- **A** - **B**\n---\n1. a 2. b" + code),
+    "- **A**\n- **B**\n\n1. a\n2. b" + code,
+  );
+});
+
+test("Retrieve relevant projects beyond the initial resume budget", () => {
+  const input = {
+    question: "Describe your AtlasBoard project",
+    resume: {
+      Overview: "Prior roles ".repeat(500),
+      Projects: "AtlasBoard used React",
+    },
+  };
+  for (const limit of [2400, 3200]) {
+    const excerpt = resumeContext(input, limit);
+    assert.ok(excerpt.length <= limit);
+    assert.match(excerpt, /AtlasBoard used React/);
+  }
+});
